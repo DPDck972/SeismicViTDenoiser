@@ -1,0 +1,48 @@
+experiment_name: finetune_target_field
+seed: 42
+output_dir: runs/finetune_target_field
+
+transfer:
+  eval_zero_shot_first: true
+  freeze_blocks: 2
+  freeze_patch_embed: false
+
+loss:
+  beta: 0.05
+  spectral_weight: 0.05
+  gradient_weight: 0.05
+
+training:
+  epochs: 15
+  batch_size: 16
+  num_workers: 2
+  lr: 5.0e-5
+  min_lr: 1.0e-6
+  weight_decay: 1.0e-4
+  grad_clip: 1.0
+  use_amp: true
+
+data:
+  # For real field transfer learning, set:
+  #   source: huggingface
+  #   dataset_name: porestar/seismicfoundationmodel-denoise-field
+  # or:
+  #   source: segy
+  #   path: /path/to/f3_netherlands.sgy
+  #   is_3d: true
+  #   field_only: true
+  source: procedural
+  domain: field_like
+  num_sections: 18
+  section_size: [256, 256]
+  window_size: 128
+  stride: 128
+  train_ratio: 0.65
+  val_ratio: 0.15
+  norm_method: std
+  conditioning_mode: sigma
+  dt: 0.004
+  noise:
+    snr_range_db: [-1.0, 8.0]
+    types: [colored, mixed, non_iid]
+    probs: [0.4, 0.4, 0.2]

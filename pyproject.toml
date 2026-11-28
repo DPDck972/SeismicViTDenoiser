@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "seismic-vit-denoiser"
+version = "0.1.0"
+description = "Noise-Conditioned Residual Vision Transformer (SeismicViTDenoiser) for 2D seismic noise attenuation and cross-dataset generalization."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.1.0",
+    "numpy>=1.24.0",
+    "scipy>=1.11.0",
+    "matplotlib>=3.7.0",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+datasets = ["datasets>=2.18.0", "segyio>=1.9.12"]
+dev = ["pytest>=7.4.0"]
+
+[tool.setuptools.packages.find]
+include = ["models*", "data*", "training*", "evaluation*", "utils*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
