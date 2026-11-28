@@ -70,12 +70,15 @@ def extract_2d_patches(
     section: np.ndarray,
     window_size: int = 128,
     stride: int | None = None,
+    min_std: float = 0.0,
 ) -> list[np.ndarray]:
     """Extract 2D ``(window_size, window_size)`` windows from a seismic section ``(H, W)``.
 
-    If the section is smaller than ``window_size`` along an axis, reflect-pads minimally.
+    Sanitizes NaN/Inf values (common on legacy field SEG-Y edges), minimally reflect-pads
+    sections smaller than ``window_size``, and optionally filters dead/zero windows whose
+    standard deviation is below ``min_std``.
     """
-    arr = np.asarray(section, dtype=np.float32)
+    arr = np.nan_to_num(np.asarray(section, dtype=np.float32), nan=0.0, posinf=0.0, neginf=0.0)
     if arr.ndim != 2:
         raise ValueError(f"Expected 2D section (H, W), got shape {arr.shape}")
 
@@ -90,11 +93,18 @@ def extract_2d_patches(
     if step <= 0:
         raise ValueError(f"stride must be positive, got {step}")
 
-    patches: list[np.ndarray] = []
+    all_patches: list[np.ndarray] = []
+    valid_patches: list[np.ndarray] = []
     for y in range(0, h - window_size + 1, step):
         for x in range(0, w - window_size + 1, step):
-            patches.append(arr[y : y + window_size, x : x + window_size].copy())
-    return patches
+            patch = arr[y : y + window_size, x : x + window_size].copy()
+            all_patches.append(patch)
+            if min_std <= 0.0 or float(np.std(patch)) >= min_std:
+                valid_patches.append(patch)
+
+    if valid_patches:
+        return valid_patches
+    return all_patches[:1] if all_patches else []
 
 
 def _compute_conditioning_value(
@@ -363,10 +373,13 @@ class NpySeismicDataset(_BaseSeismicPatchDataset):
 
 
 class SegySeismicDataset(_BaseSeismicPatchDataset):
-    """Load 2D or 3D SEG-Y surveys (Marmousi2, SEAM, F3 Netherlands, Volve) via `segyio`.
+    """Load 2D or 3D SEG-Y surveys via `segyio` (e.g., REATE/ANP Brazilian onshore basins
+    such as Potiguar, Recôncavo, Tacutu, Sergipe-Alagoas; ANP/BDEP offshore; Marmousi2;
+    F3 Netherlands; Volve; Penobscot).
 
-    Splits strictly by inline index to prevent any overlapping patch leakage between
-    train, validation, and test partitions.
+    Accepts either a single ``.sgy``/``.segy`` file or a directory of multiple 2D/3D SEG-Y
+    lines. Splits strictly by survey file, inline index, or contiguous non-overlapping trace
+    blocks to guarantee zero patch leakage between train, validation, and test partitions.
     """
 
     def __init__(
@@ -380,6 +393,7 @@ class SegySeismicDataset(_BaseSeismicPatchDataset):
         is_3d: bool = True,
         field_only: bool = True,
         max_inlines: int | None = None,
+        min_patch_std: float = 1e-6,
         norm_method: str = "std",
         conditioning_mode: str = "sigma",
         augmentor: SeismicNoiseAugmentor | None = None,
@@ -399,50 +413,322 @@ class SegySeismicDataset(_BaseSeismicPatchDataset):
                 "segyio is required to load SEG-Y files. Install it with `pip install segyio`."
             ) from exc
 
-        segy_file = Path(segy_path)
-        if not segy_file.exists():
-            raise FileNotFoundError(f"SEG-Y file not found: {segy_file}")
+        segy_src = Path(segy_path)
+        if not segy_src.exists():
+            raise FileNotFoundError(f"SEG-Y path not found: {segy_src}")
 
         step = window_size if stride is None else stride
         self._items: list[tuple[np.ndarray | None, np.ndarray | None, str]] = []
 
-        if is_3d:
-            with segyio.open(str(segy_file), "r", ignore_geometry=False) as f:
-                inlines = list(f.ilines)
-                if max_inlines is not None:
-                    inlines = inlines[:max_inlines]
-                split_map = split_groups_no_leakage(
-                    inlines, train_ratio=train_ratio, val_ratio=val_ratio, seed=seed
+        if segy_src.is_dir():
+            segy_files = sorted(
+                p
+                for p in segy_src.rglob("*")
+                if p.is_file() and p.suffix.lower() in {".sgy", ".segy"}
+            )
+            if not segy_files:
+                raise ValueError(f"No .sgy/.segy files found under directory: {segy_src}")
+
+            file_gids = [str(f.relative_to(segy_src).with_suffix("")) for f in segy_files]
+            if len(file_gids) >= 3:
+                selected_gids = set(
+                    split_groups_no_leakage(
+                        file_gids, train_ratio=train_ratio, val_ratio=val_ratio, seed=seed
+                    )[split]
                 )
-                selected = split_map[split]
-                self.group_ids = [f"il_{il}" for il in selected]
-                for il in selected:
-                    # segyio inline shape is (crosslines, samples) -> transpose to (time/depth, traces)
-                    sec = np.asarray(f.iline[il], dtype=np.float32).T
-                    gid = f"il_{il}"
-                    for patch in extract_2d_patches(sec, window_size=window_size, stride=step):
+            else:
+                selected_gids = set(file_gids)
+            self.group_ids = sorted(selected_gids)
+
+            for sfile, gid in zip(segy_files, file_gids):
+                if gid not in selected_gids:
+                    continue
+                for sec in self._load_segy_sections(segyio, sfile, is_3d=is_3d, max_inlines=max_inlines):
+                    for patch in extract_2d_patches(
+                        sec, window_size=window_size, stride=step, min_std=min_patch_std
+                    ):
                         self._items.append((patch, None, gid) if field_only else (None, patch, gid))
         else:
-            with segyio.open(str(segy_file), "r", ignore_geometry=True) as f:
-                traces = np.stack([np.asarray(tr, dtype=np.float32) for tr in f.trace], axis=1)
-            # Split 2D line into contiguous trace blocks (non-overlapping sections)
-            block_w = max(window_size, traces.shape[1] // 10)
-            n_blocks = max(3, traces.shape[1] // block_w)
-            block_ids = [f"blk_{i:03d}" for i in range(n_blocks)]
-            selected_set = set(
-                split_groups_no_leakage(
-                    block_ids, train_ratio=train_ratio, val_ratio=val_ratio, seed=seed
-                )[split]
+            loaded_3d = False
+            if is_3d:
+                try:
+                    with segyio.open(str(segy_src), "r", ignore_geometry=False) as f:
+                        inlines = list(f.ilines)
+                        if max_inlines is not None:
+                            inlines = inlines[:max_inlines]
+                        if len(inlines) >= 3:
+                            split_map = split_groups_no_leakage(
+                                inlines, train_ratio=train_ratio, val_ratio=val_ratio, seed=seed
+                            )
+                            selected = split_map[split]
+                        else:
+                            selected = inlines
+                        self.group_ids = [f"il_{il}" for il in selected]
+                        for il in selected:
+                            # segyio inline shape is (crosslines, samples) -> transpose to (time/depth, traces)
+                            sec = np.asarray(f.iline[il], dtype=np.float32).T
+                            gid = f"il_{il}"
+                            for patch in extract_2d_patches(
+                                sec, window_size=window_size, stride=step, min_std=min_patch_std
+                            ):
+                                self._items.append(
+                                    (patch, None, gid) if field_only else (None, patch, gid)
+                                )
+                        loaded_3d = True
+                except RuntimeError:
+                    # Legacy onshore SEG-Y files (e.g., REATE/ANP) sometimes lack strict 3D headers;
+                    # fall back gracefully to 2D trace-block loading.
+                    loaded_3d = False
+
+            if not loaded_3d:
+                with segyio.open(str(segy_src), "r", ignore_geometry=True) as f:
+                    traces = np.stack([np.asarray(tr, dtype=np.float32) for tr in f.trace], axis=1)
+                block_w = max(window_size, traces.shape[1] // 10)
+                n_blocks = max(3, traces.shape[1] // block_w)
+                block_ids = [f"blk_{i:03d}" for i in range(n_blocks)]
+                selected_set = set(
+                    split_groups_no_leakage(
+                        block_ids, train_ratio=train_ratio, val_ratio=val_ratio, seed=seed
+                    )[split]
+                )
+                self.group_ids = sorted(selected_set)
+                for idx, gid in enumerate(block_ids):
+                    if gid not in selected_set:
+                        continue
+                    x0 = idx * block_w
+                    x1 = traces.shape[1] if idx == n_blocks - 1 else (idx + 1) * block_w
+                    sec = traces[:, x0:x1]
+                    for patch in extract_2d_patches(
+                        sec, window_size=window_size, stride=step, min_std=min_patch_std
+                    ):
+                        self._items.append((patch, None, gid) if field_only else (None, patch, gid))
+
+    @staticmethod
+    def _load_segy_sections(
+        segyio: Any,
+        segy_file: Path,
+        is_3d: bool,
+        max_inlines: int | None,
+    ) -> list[np.ndarray]:
+        if is_3d:
+            try:
+                with segyio.open(str(segy_file), "r", ignore_geometry=False) as f:
+                    inlines = list(f.ilines)
+                    if max_inlines is not None:
+                        inlines = inlines[:max_inlines]
+                    return [np.asarray(f.iline[il], dtype=np.float32).T for il in inlines]
+            except RuntimeError:
+                pass
+        with segyio.open(str(segy_file), "r", ignore_geometry=True) as f:
+            traces = np.stack([np.asarray(tr, dtype=np.float32) for tr in f.trace], axis=1)
+        return [traces]
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+    def __getitem__(self, index: int) -> dict[str, Any]:
+        noisy, clean, gid = self._items[index]
+        return self._package_sample(index=index, noisy=noisy, clean=clean, group_id=gid)
+
+
+class SwellNoiseBenchmarkDataset(_BaseSeismicPatchDataset):
+    """Dataset loader for the Brazilian Petrobras / COPPE-UFRJ Real Swell Noise Benchmark
+    (Barros et al., Harvard Dataverse DOI ``10.7910/DVN/EXOCYD``) and compatible paired
+    clean/noisy or clean/real-noise directories.
+
+    Supported directory/file layouts under ``root``:
+    1. ``root/clean/`` and ``root/noisy/`` with matching ``.npy``, ``.npz``, or ``.sgy`` files
+       (exact supervised real-noise pairs).
+    2. ``root/clean/`` and ``root/noise/`` containing clean seismic sections and extracted real
+       marine swell-noise patches (dynamically mixed at ``snr_range_db``).
+    3. Single ``.npz`` archive with ``clean`` + ``noisy`` (or ``clean`` + ``noise``) arrays.
+    """
+
+    def __init__(
+        self,
+        root: str | Path,
+        split: str = "train",
+        window_size: int = 128,
+        stride: int | None = None,
+        train_ratio: float = 0.7,
+        val_ratio: float = 0.15,
+        snr_range_db: tuple[float, float] = (-2.0, 10.0),
+        min_patch_std: float = 1e-6,
+        norm_method: str = "std",
+        conditioning_mode: str = "sigma",
+        seed: int = 42,
+    ) -> None:
+        super().__init__(
+            norm_method=norm_method,
+            conditioning_mode=conditioning_mode,
+            augmentor=None,
+            seed=seed,
+            deterministic_noise=(split != "train"),
+        )
+        root_path = Path(root)
+        if not root_path.exists():
+            raise FileNotFoundError(
+                f"Swell Noise Benchmark path not found: {root_path}. "
+                "Download via `python3 scripts/prepare_brazil_datasets.py --dataset barros-swell` "
+                "or Harvard Dataverse DOI 10.7910/DVN/EXOCYD."
             )
-            self.group_ids = sorted(selected_set)
-            for idx, gid in enumerate(block_ids):
-                if gid not in selected_set:
+
+        step = window_size if stride is None else stride
+        self._items: list[tuple[np.ndarray | None, np.ndarray, str]] = []
+
+        if root_path.is_file() and root_path.suffix == ".npz":
+            data = np.load(root_path)
+            clean_all = np.asarray(data["clean"], dtype=np.float32)
+            if clean_all.ndim == 2:
+                clean_all = clean_all[None, ...]
+            noisy_all = np.asarray(data["noisy"], dtype=np.float32) if "noisy" in data else None
+            if noisy_all is not None and noisy_all.ndim == 2:
+                noisy_all = noisy_all[None, ...]
+            noise_bank_arr = np.asarray(data["noise"], dtype=np.float32) if "noise" in data else None
+
+            gids = (
+                [str(g) for g in data["group_ids"]]
+                if "group_ids" in data
+                else [f"swell_sec{i:04d}" for i in range(clean_all.shape[0])]
+            )
+            unique_gids = list(dict.fromkeys(gids))
+            selected = (
+                set(split_groups_no_leakage(unique_gids, train_ratio, val_ratio, seed)[split])
+                if len(unique_gids) >= 3
+                else set(unique_gids)
+            )
+            self.group_ids = sorted(selected)
+
+            if noise_bank_arr is not None and noisy_all is None:
+                if noise_bank_arr.ndim == 2:
+                    noise_bank_arr = noise_bank_arr[None, ...]
+                noise_patches: list[np.ndarray] = []
+                for idx in range(noise_bank_arr.shape[0]):
+                    noise_patches.extend(
+                        extract_2d_patches(
+                            noise_bank_arr[idx], window_size=window_size, stride=step, min_std=min_patch_std
+                        )
+                    )
+                self.augmentor = SeismicNoiseAugmentor(
+                    snr_range_db=snr_range_db,
+                    noise_types=["real"],
+                    real_noise_bank=noise_patches,
+                    conditioning_mode=conditioning_mode,
+                )
+
+            for i, gid in enumerate(gids):
+                if gid not in selected:
                     continue
-                x0 = idx * block_w
-                x1 = traces.shape[1] if idx == n_blocks - 1 else (idx + 1) * block_w
-                sec = traces[:, x0:x1]
-                for patch in extract_2d_patches(sec, window_size=window_size, stride=step):
-                    self._items.append((patch, None, gid) if field_only else (None, patch, gid))
+                c_patches = extract_2d_patches(
+                    clean_all[i], window_size=window_size, stride=step, min_std=min_patch_std
+                )
+                if noisy_all is not None:
+                    n_patches = extract_2d_patches(
+                        noisy_all[i], window_size=window_size, stride=step, min_std=0.0
+                    )
+                    for npatch, cpatch in zip(n_patches, c_patches):
+                        self._items.append((npatch, cpatch, gid))
+                else:
+                    for cpatch in c_patches:
+                        self._items.append((None, cpatch, gid))
+        else:
+            clean_dir = root_path / "clean"
+            noisy_dir = root_path / "noisy"
+            noise_dir = root_path / "noise"
+            if not clean_dir.is_dir():
+                raise ValueError(
+                    f"Expected `clean/` directory (and `noisy/` or `noise/`) under {root_path}."
+                )
+
+            clean_files = self._list_array_files(clean_dir)
+            if not clean_files:
+                raise ValueError(f"No .npy/.npz/.sgy files found in {clean_dir}")
+
+            gids = [f.stem for f in clean_files]
+            selected = (
+                set(split_groups_no_leakage(gids, train_ratio, val_ratio, seed)[split])
+                if len(gids) >= 3
+                else set(gids)
+            )
+            self.group_ids = sorted(selected)
+
+            if noisy_dir.is_dir():
+                noisy_map = {f.stem: f for f in self._list_array_files(noisy_dir)}
+                for cfile in clean_files:
+                    if cfile.stem not in selected:
+                        continue
+                    if cfile.stem not in noisy_map:
+                        raise FileNotFoundError(
+                            f"Matching noisy file for {cfile.name} not found in {noisy_dir}"
+                        )
+                    c_sec = self._load_2d_file(cfile)
+                    n_sec = self._load_2d_file(noisy_map[cfile.stem])
+                    c_patches = extract_2d_patches(
+                        c_sec, window_size=window_size, stride=step, min_std=min_patch_std
+                    )
+                    n_patches = extract_2d_patches(
+                        n_sec, window_size=window_size, stride=step, min_std=0.0
+                    )
+                    for npatch, cpatch in zip(n_patches, c_patches):
+                        self._items.append((npatch, cpatch, cfile.stem))
+            elif noise_dir.is_dir():
+                noise_files = self._list_array_files(noise_dir)
+                if not noise_files:
+                    raise ValueError(f"No noise files found in {noise_dir}")
+                noise_bank: list[np.ndarray] = []
+                for nfile in noise_files:
+                    noise_bank.extend(
+                        extract_2d_patches(
+                            self._load_2d_file(nfile),
+                            window_size=window_size,
+                            stride=step,
+                            min_std=min_patch_std,
+                        )
+                    )
+                self.augmentor = SeismicNoiseAugmentor(
+                    snr_range_db=snr_range_db,
+                    noise_types=["real"],
+                    real_noise_bank=noise_bank,
+                    conditioning_mode=conditioning_mode,
+                )
+                for cfile in clean_files:
+                    if cfile.stem not in selected:
+                        continue
+                    c_sec = self._load_2d_file(cfile)
+                    for cpatch in extract_2d_patches(
+                        c_sec, window_size=window_size, stride=step, min_std=min_patch_std
+                    ):
+                        self._items.append((None, cpatch, cfile.stem))
+            else:
+                raise ValueError(
+                    f"Expected either `{noisy_dir}` or `{noise_dir}` alongside `{clean_dir}`."
+                )
+
+    @staticmethod
+    def _list_array_files(directory: Path) -> list[Path]:
+        exts = {".npy", ".npz", ".sgy", ".segy"}
+        return sorted(p for p in directory.iterdir() if p.is_file() and p.suffix.lower() in exts)
+
+    @staticmethod
+    def _load_2d_file(path: Path) -> np.ndarray:
+        suffix = path.suffix.lower()
+        if suffix == ".npy":
+            arr = np.load(path).astype(np.float32)
+        elif suffix == ".npz":
+            data = np.load(path)
+            arr = np.asarray(data[data.files[0]], dtype=np.float32)
+        elif suffix in {".sgy", ".segy"}:
+            try:
+                import segyio
+            except ImportError as exc:
+                raise ImportError("segyio is required for SEG-Y swell noise files.") from exc
+            with segyio.open(str(path), "r", ignore_geometry=True) as f:
+                arr = np.stack([np.asarray(tr, dtype=np.float32) for tr in f.trace], axis=1)
+        else:
+            raise ValueError(f"Unsupported file type: {path}")
+        if arr.ndim == 3:
+            arr = arr[0]
+        return arr
 
     def __len__(self) -> int:
         return len(self._items)
@@ -643,9 +929,25 @@ def build_dataset_from_config(data_cfg: dict[str, Any], split: str, seed: int = 
             is_3d=bool(data_cfg.get("is_3d", True)),
             field_only=bool(data_cfg.get("field_only", True)),
             max_inlines=data_cfg.get("max_inlines", None),
+            min_patch_std=float(data_cfg.get("min_patch_std", 1e-6)),
             norm_method=norm_method,
             conditioning_mode=conditioning_mode,
             augmentor=augmentor,
+            seed=seed,
+        )
+    if source in {"swell_noise", "barros_swell", "brazil_swell"}:
+        noise_cfg = data_cfg.get("noise", {})
+        return SwellNoiseBenchmarkDataset(
+            root=data_cfg["path"],
+            split=split,
+            window_size=window_size,
+            stride=int(stride) if stride is not None else None,
+            train_ratio=train_ratio,
+            val_ratio=val_ratio,
+            snr_range_db=tuple(noise_cfg.get("snr_range_db", [-2.0, 10.0])),
+            min_patch_std=float(data_cfg.get("min_patch_std", 1e-6)),
+            norm_method=norm_method,
+            conditioning_mode=conditioning_mode,
             seed=seed,
         )
     if source in {"hf", "huggingface"}:

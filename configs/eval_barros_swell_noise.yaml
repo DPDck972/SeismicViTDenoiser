@@ -1,0 +1,40 @@
+# Brazilian Petrobras / COPPE-UFRJ Real Swell Noise Benchmark (Barros et al.)
+# Harvard Dataverse DOI: https://doi.org/10.7910/DVN/EXOCYD (arXiv:2410.08231)
+# Download helper: python3 scripts/prepare_brazil_datasets.py --dataset barros-swell
+
+experiment_name: brazil_barros_swell_zero_shot
+seed: 42
+output_dir: runs/brazil_barros_swell_zero_shot
+
+training:
+  batch_size: 16
+  num_workers: 2
+
+data:
+  source: swell_noise
+  # Expected layout:
+  #   data/raw/barros_swell_noise/clean/ + noisy/  (exact paired sections)
+  #   OR data/raw/barros_swell_noise/clean/ + noise/ (clean + real swell-noise patches)
+  #   OR a single .npz archive containing `clean` and `noisy` (or `noise`) arrays
+  path: data/raw/barros_swell_noise
+  window_size: 128
+  stride: 128
+  train_ratio: 0.70
+  val_ratio: 0.15
+  min_patch_std: 1.0e-6
+  norm_method: std
+  conditioning_mode: sigma
+  dt: 0.004
+  noise:
+    snr_range_db: [-2.0, 10.0]
+
+classical:
+  lowcut_hz: 5.0
+  highcut_hz: 60.0
+  sample_rate_hz: 250.0
+  order: 4
+  rank: 12
+  dt: 0.004
+  dx: 12.5
+  min_velocity: 1500.0
+  fmax_hz: 80.0

@@ -1,0 +1,38 @@
+# Real Brazilian Onshore Field Seismic Evaluation — REATE / ANP–CPRM (Potiguar Basin)
+# Download public 2D/3D post-stack SEG-Y lines from: https://reate.cprm.gov.br/anp/
+# Place the downloaded .sgy/.segy file (or folder of 2D lines) under data/raw/reate_potiguar/
+
+experiment_name: brazil_reate_potiguar_zero_shot
+seed: 42
+output_dir: runs/brazil_reate_potiguar
+
+training:
+  batch_size: 16
+  num_workers: 2
+
+data:
+  source: segy
+  # Accepts a single .sgy/.segy file OR a directory of multiple 2D/3D SEG-Y lines
+  path: data/raw/reate_potiguar
+  is_3d: true             # Automatically falls back to 2D trace blocks if 3D headers are absent
+  field_only: true        # Real field data without clean ground truth (evaluates residual & FFT)
+  max_inlines: 60         # Optional cap for large 3D surveys; set null to use all inlines
+  min_patch_std: 1.0e-5   # Filter muted/dead boundary windows common in onshore surveys
+  window_size: 128
+  stride: 128
+  train_ratio: 0.70
+  val_ratio: 0.15
+  norm_method: std
+  conditioning_mode: sigma
+  dt: 0.004
+
+classical:
+  lowcut_hz: 5.0
+  highcut_hz: 60.0
+  sample_rate_hz: 250.0
+  order: 4
+  rank: 12
+  dt: 0.004
+  dx: 12.5
+  min_velocity: 1500.0
+  fmax_hz: 80.0

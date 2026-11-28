@@ -59,9 +59,11 @@ seismic-vit-denoiser/
 
 * **Sintético Base:** `porestar/seismicfoundationmodel-denoise` (Hugging Face) e/ou **Marmousi2** (`SEG-Y`) — fornecem *ground truth* limpo com estruturas complexas (falhas, dobras e camadas finas).
 
-* **Sintético com Ruído Real:** **Swell Noise Benchmark (Barros et al.)** — combina modelos sintéticos (*Marmousi*, *SEAM*) com ruído real de aquisição marinha (*swell noise*).
+* **Sintético com Ruído Real (Brasil):** **Swell Noise Benchmark (Barros et al., Petrobras/COPPE-UFRJ)** — combina modelos sintéticos (*Marmousi*, *SEAM*) com ruído real de aquisição marinha (*swell noise*), disponível abertamente no Harvard Dataverse (`DOI: 10.7910/DVN/EXOCYD`, `arXiv:2410.08231`).
 
-* **Dados de Campo (Reais):** `porestar/seismicfoundationmodel-denoise-field` (Hugging Face) e linhas 2D (*inlines*/*crosslines*) de volumes abertos em `SEG-Y` (**F3 Netherlands**, **Volve** ou **Penobscot**).
+* **Dados de Campo Reais — Brasil (Prioritário):** **REATE / ANP–CPRM (`reate.cprm.gov.br/anp`)**, com destaque para levantamentos sísmicos 2D/3D pós-empilhamento em `SEG-Y` da **Bacia Potiguar (Onshore/RN)** (além de Recôncavo, Tucano, Sergipe-Alagoas e Tacutu), e dados marítimos públicos do **BDEP/ANP** (Campos, Santos, Potiguar-Mar, Jequitinhonha) via cessão acadêmica (Res. ANP nº 889/2022).
+
+* **Dados de Campo Reais — Internacionais (Validação Cruzada):** `porestar/seismicfoundationmodel-denoise-field` (Hugging Face) e linhas 2D (*inlines*/*crosslines*) de volumes abertos em `SEG-Y` (**F3 Netherlands**, **Volve**, **Penobscot** ou **Parihaka**).
 
 ### Regras de Pré-processamento
 
@@ -105,8 +107,8 @@ Avaliar a robustez frente ao *domain shift* nos quatro cenários abaixo:
 | ----- | ----- | ----- | ----- | ----- | 
 | **In-Distribution** | Sintético A (ex.: Marmousi / HF Synth) | Sintético A (*holdout*) | Nenhuma | Estabelecer referência superior | 
 | **Cross-Synthetic** | Sintético A | Sintético B (ex.: SEAM) | *Zero-shot* | Medir generalização estrutural | 
-| **Sintético → Real (*Zero-Shot*)** | Sintético A | Campo (F3 / Volve / HF Field) | *Zero-shot* | Quantificar o *domain shift* bruto | 
-| **Sintético → Real (*Fine-Tuning*)** | Sintético A | Campo (F3 / Volve / HF Field) | *Fine-tuning* (LR baixo) | Medir ganho com *transfer learning* | 
+| **Sintético → Real (*Zero-Shot*)** | Sintético A | Campo BR (REATE Bacia Potiguar / Swell Noise / F3 / HF Field) | *Zero-shot* | Quantificar o *domain shift* bruto | 
+| **Sintético → Real (*Fine-Tuning*)** | Sintético A | Campo BR (Swell Noise Barros et al. / REATE / HF Field) | *Fine-tuning* (LR baixo + congelamento de blocos iniciais) | Medir ganho com *transfer learning* | 
 
 ### Fase 5: Diagnósticos, Métricas e Entregáveis
 

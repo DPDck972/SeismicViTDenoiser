@@ -1,0 +1,41 @@
+# Phase 4 Transfer Learning on Brazilian Real Swell Noise Benchmark (Barros et al.)
+# Evaluates zero-shot first, then fine-tunes with low LR & frozen early Transformer blocks.
+# Harvard Dataverse DOI: https://doi.org/10.7910/DVN/EXOCYD
+
+experiment_name: brazil_barros_swell_finetune
+seed: 42
+output_dir: runs/brazil_barros_swell_finetune
+
+transfer:
+  eval_zero_shot_first: true
+  freeze_blocks: 2
+  freeze_patch_embed: false
+
+loss:
+  beta: 0.05
+  spectral_weight: 0.05
+  gradient_weight: 0.05
+
+training:
+  epochs: 15
+  batch_size: 16
+  num_workers: 2
+  lr: 5.0e-5
+  min_lr: 1.0e-6
+  weight_decay: 1.0e-4
+  grad_clip: 1.0
+  use_amp: true
+
+data:
+  source: swell_noise
+  path: data/raw/barros_swell_noise
+  window_size: 128
+  stride: 128
+  train_ratio: 0.70
+  val_ratio: 0.15
+  min_patch_std: 1.0e-6
+  norm_method: std
+  conditioning_mode: sigma
+  dt: 0.004
+  noise:
+    snr_range_db: [-2.0, 10.0]

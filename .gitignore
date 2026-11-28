@@ -1,0 +1,20 @@
+# Python / build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+
+# Experiment outputs & logs
+runs/
+logs/
+
+# Large downloaded seismic raw files (keep folder READMEs)
+data/raw/**/*.sgy
+data/raw/**/*.segy
+data/raw/**/*.SGY
+data/raw/**/*.SEGY
+data/raw/**/*.npy
+data/raw/**/*.npz
+data/raw/**/*.zip
+data/raw/**/*.tar.gz

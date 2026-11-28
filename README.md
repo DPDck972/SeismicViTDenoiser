@@ -15,12 +15,13 @@ A modular, reproducible PyTorch codebase for **2D seismic random and coherent no
 
 ```text
 .
-├── configs/                 # YAML configs for ViT ablations, CNN baselines, and transfer learning
+├── configs/                 # YAML configs for ViT ablations, CNN baselines, transfer & Brazil datasets
 ├── data/
-│   ├── loaders.py           # Hugging Face, SEG-Y (segyio), NPY/NPZ, and procedural loaders
+│   ├── loaders.py           # Hugging Face, SEG-Y (segyio, recursive), Swell Noise, NPY/NPZ, Procedural
 │   ├── noise.py             # Gaussian, non-IID, colored/swell, and real-noise bank mixing
 │   ├── normalization.py     # Per-patch std/max-abs normalization + MAD sigma estimation
-│   └── synthetic_generator.py
+│   ├── synthetic_generator.py
+│   └── raw/reate_potiguar/  # Drop folder for REATE/ANP Bacia Potiguar SEG-Y surveys
 ├── models/
 │   ├── vit_denoiser.py      # SeismicViTDenoiser, SinusoidalNoiseEmbedding, ConditionedTransformerBlock
 │   ├── baselines.py         # UNetBaseline, DnCNNBaseline, Bandpass, SVD, and f-k filters
@@ -33,8 +34,8 @@ A modular, reproducible PyTorch codebase for **2D seismic random and coherent no
 │   ├── metrics.py           # Median SNR, PSNR, SSIM, signal leakage correlation, average FFT
 │   ├── visualize.py         # Standalone PNG plots (noisy, denoised, residual, FFT, clean)
 │   └── evaluate.py          # Unified evaluation CLI for checkpoints & classical filters
-├── scripts/                 # Bash sweep scripts & Slurm batch job scripts
-├── tests/                   # Unit tests for shapes, AdaLN-Zero, baselines, splits, metrics, plots
+├── scripts/                 # Bash/Slurm sweeps, Brazil benchmark runner & dataset preparation CLI
+├── tests/                   # Unit & integration tests (models, baselines, Brazil loaders, end-to-end)
 └── utils/                   # Deterministic seeding, YAML config merging, structured CSV logger
 ```
 
@@ -130,7 +131,35 @@ sbatch scripts/slurm_finetune.sh configs/finetune_field.yaml runs/vit_p8_slurm/b
 
 ## Dataset Configuration
 
-All loaders enforce **strict survey/inline-level train/val/test separation** (zero overlapping patches across splits) and **independent per-patch normalization** (`std` or `max_abs`, computed from `x_noisy` so training and real-field inference match identically).
+All loaders enforce **strict survey/inline-level train/val/test separation** (zero overlapping patches across splits), **NaN/Inf sanitization**, **dead-window filtering** (`min_patch_std`), and **independent per-patch normalization** (`std` or `max_abs`, computed from `x_noisy` so training and real-field inference match identically).
+
+### Brazilian Real-Field Datasets (Priority Benchmarks)
+
+1. **REATE / ANP–CPRM Bacia Potiguar (Onshore Real Field SEG-Y):**
+   - Free direct download (2D & 3D post-stack SEG-Y across 23 Brazilian onshore basins, including **Bacia Potiguar**): [reate.cprm.gov.br/anp](https://reate.cprm.gov.br/anp/)
+   - Extract the downloaded `.sgy`/`.segy` files (or nested folders) into `data/raw/reate_potiguar/`. `SegySeismicDataset` discovers `.sgy`/`.segy` files recursively, splits strictly by survey/line/inline, automatically falls back to 2D trace-block mode if legacy 3D headers are absent, and skips muted boundary windows.
+   - Inspect downloaded files and run zero-shot evaluation:
+     ```bash
+     python3 scripts/prepare_brazil_datasets.py --dataset inspect-segy --path data/raw/reate_potiguar
+     python3 -m evaluation.evaluate \
+         --config configs/eval_reate_potiguar.yaml \
+         --checkpoint runs/vit_p8_adaln/best.pt \
+         --scenario-name potiguar_zero_shot \
+         --output-dir runs/potiguar_eval
+     ```
+2. **Petrobras / COPPE-UFRJ Real Swell Noise Benchmark (Barros et al., Harvard Dataverse DOI `10.7910/DVN/EXOCYD`):**
+   - Clean synthetic models (Marmousi / SEAM) paired with real marine acquisition swell noise (`arXiv:2410.08231`).
+   - List/download files via the Dataverse helper CLI:
+     ```bash
+     python3 scripts/prepare_brazil_datasets.py --dataset barros-swell --list-only
+     python3 scripts/prepare_brazil_datasets.py --dataset barros-swell --output-dir data/raw/barros_swell_noise
+     ```
+   - Evaluate zero-shot or fine-tune using [configs/eval_barros_swell_noise.yaml](configs/eval_barros_swell_noise.yaml) / [configs/finetune_barros_swell_noise.yaml](configs/finetune_barros_swell_noise.yaml), or run the full Brazilian cross-dataset suite:
+     ```bash
+     bash scripts/run_brazil_benchmark.sh
+     ```
+3. **ANP / BDEP Offshore Basins (Campos, Santos, Potiguar-Mar, Jequitinhonha):**
+   - Browse survey polygons at [GeoMaps ANP](https://geomaps.anp.gov.br/); public universities (e.g., UFRN) can request free academic SEG-Y access under Res. ANP nº 889/2022 via `helpdesk@anp.gov.br`.
 
 ### Hugging Face Datasets
 Set in your YAML `data:` section:
@@ -143,29 +172,28 @@ data:
   norm_method: std
 ```
 
-### SEG-Y Volumes (Marmousi2, SEAM, F3 Netherlands, Volve, Penobscot)
+### SEG-Y Volumes (REATE Potiguar, Marmousi2, SEAM, F3 Netherlands, Volve, Penobscot)
 ```yaml
 data:
   source: segy
-  path: /path/to/f3_netherlands.sgy
-  is_3d: true
-  field_only: true      # set false for clean synthetic SEG-Y (e.g. Marmousi2)
+  path: data/raw/reate_potiguar   # single .sgy/.segy file OR directory (searched recursively)
+  is_3d: true                     # auto-falls back to 2D trace blocks if 3D headers are missing
+  field_only: true                # set false for clean synthetic SEG-Y (e.g. Marmousi2)
+  min_patch_std: 1.0e-5           # filter dead/muted boundary windows
   window_size: 128
   stride: 128
   norm_method: std
 ```
 
-### Local NumPy / Swell Noise Benchmark (Barros et al.)
+### Swell Noise Benchmark (`source: swell_noise`) / Local NumPy (`source: npy`)
 ```yaml
 data:
-  source: npy
-  path: /path/to/marmousi_sections.npz
+  source: swell_noise
+  path: data/raw/barros_swell_noise   # expects clean/+noisy/, clean/+noise/, or .npz archive
   window_size: 128
   norm_method: std
   noise:
-    snr_range_db: [-2.0, 12.0]
-    types: [gaussian, real]
-    real_noise_path: /path/to/swell_noise_patches.npy
+    snr_range_db: [-2.0, 10.0]
 ```
 
 ## Diagnostic Outputs
