@@ -1,0 +1,34 @@
+# Real Offshore Marine Pre-Stack Field Evaluation — Mobil AVO Viking Graben Line 12
+# 1,500 shot-gather-aligned 128x128 windows across 150 real offshore marine shot gathers
+# (towed hydrophone streamer, dt=4ms, real ocean swell noise, direct arrivals & multiples).
+
+experiment_name: mobil_avo_marine_zero_shot
+seed: 42
+output_dir: runs/expanded_eval/mobil_avo_marine
+
+training:
+  batch_size: 32
+  num_workers: 2
+
+data:
+  source: npy
+  path: data/raw/mobil_avo_marine/mobil_avo_marine_patches.npz
+  field_only: true
+  window_size: 128
+  stride: 128
+  train_ratio: 0.50
+  val_ratio: 0.10
+  norm_method: std
+  conditioning_mode: sigma
+  dt: 0.004
+
+classical:
+  lowcut_hz: 8.0
+  highcut_hz: 60.0
+  sample_rate_hz: 250.0
+  order: 4
+  rank: 12
+  dt: 0.004
+  dx: 25.0
+  min_velocity: 1500.0
+  fmax_hz: 80.0

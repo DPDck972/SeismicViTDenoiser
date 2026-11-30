@@ -1,0 +1,34 @@
+# Cross-Synthetic Zero-Shot Structural Generalization — Barros et al. Seismic_B (SEAM)
+# Evaluates Marmousi-trained models zero-shot on unseen SEAM salt/subsalt shot gathers
+# corrupted with real Petrobras marine swell noise (Noisy_2_2, dt=2ms, exact ground truth).
+
+experiment_name: barros_seam_zero_shot
+seed: 42
+output_dir: runs/expanded_eval/barros_seam_zero_shot
+
+training:
+  batch_size: 64
+  num_workers: 4
+
+data:
+  source: swell_noise
+  path: data/raw/barros_seam/seam_n2_snr2_test_patches.npz
+  window_size: 128
+  stride: 128
+  train_ratio: 0.05
+  val_ratio: 0.05
+  min_patch_std: 1.0e-6
+  norm_method: std
+  conditioning_mode: sigma
+  dt: 0.002
+
+classical:
+  lowcut_hz: 5.0
+  highcut_hz: 80.0
+  sample_rate_hz: 500.0
+  order: 4
+  rank: 12
+  dt: 0.002
+  dx: 12.5
+  min_velocity: 1500.0
+  fmax_hz: 100.0
