@@ -1,0 +1,40 @@
+# Phase 3 Controlled CNN Baseline: Residual DnCNN (1.78M params) on Barros Swell Noise
+
+experiment_name: dncnn_barros_swell_noise
+seed: 42
+output_dir: runs/phase3_barros/baseline_dncnn
+
+model:
+  architecture: dncnn
+  in_channels: 1
+  channels: 128
+  depth: 14
+  use_bn: true
+  use_noise_channel: true
+
+loss:
+  beta: 0.05
+  spectral_weight: 0.05
+  gradient_weight: 0.05
+
+training:
+  epochs: 50
+  batch_size: 64
+  num_workers: 4
+  lr: 3.0e-4
+  min_lr: 1.0e-6
+  weight_decay: 1.0e-4
+  grad_clip: 1.0
+  use_amp: true
+
+data:
+  source: swell_noise
+  path: data/raw/barros_swell_noise/barros_seismic_d_patches.npz
+  window_size: 128
+  stride: 128
+  train_ratio: 0.70
+  val_ratio: 0.15
+  min_patch_std: 1.0e-6
+  norm_method: std
+  conditioning_mode: sigma
+  dt: 0.002

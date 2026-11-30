@@ -1,0 +1,59 @@
+# Train SeismicViTDenoiser (patch_size=8, AdaLN-Zero) on the Brazilian Petrobras/COPPE-UFRJ
+# Real Swell Noise Benchmark (Barros et al., Seismic_D Marmousi + real marine swell noise
+# across Noise_1/Noise_2 and SNRs 1, 2, 5, 10 dB, strict shot-gather split).
+
+experiment_name: vit_p8_barros_swell_noise
+seed: 42
+output_dir: runs/vit_p8_barros_swell_noise
+
+model:
+  architecture: vit
+  img_size: 128
+  patch_size: 8
+  in_channels: 1
+  embed_dim: 192
+  depth: 6
+  num_heads: 6
+  cond_dim: 192
+  mlp_ratio: 4.0
+  dropout: 0.0
+  attn_drop: 0.0
+  use_conditioning: true
+
+loss:
+  beta: 0.05
+  spectral_weight: 0.05
+  gradient_weight: 0.05
+
+training:
+  epochs: 50
+  batch_size: 64
+  num_workers: 4
+  lr: 3.0e-4
+  min_lr: 1.0e-6
+  weight_decay: 1.0e-4
+  grad_clip: 1.0
+  use_amp: true
+
+data:
+  source: swell_noise
+  path: data/raw/barros_swell_noise/barros_seismic_d_patches.npz
+  window_size: 128
+  stride: 128
+  train_ratio: 0.70
+  val_ratio: 0.15
+  min_patch_std: 1.0e-6
+  norm_method: std
+  conditioning_mode: sigma
+  dt: 0.002
+
+classical:
+  lowcut_hz: 5.0
+  highcut_hz: 80.0
+  sample_rate_hz: 500.0
+  order: 4
+  rank: 12
+  dt: 0.002
+  dx: 12.5
+  min_velocity: 1500.0
+  fmax_hz: 100.0

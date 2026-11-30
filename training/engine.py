@@ -42,7 +42,7 @@ def train_one_epoch(
 
         optimizer.zero_grad(set_to_none=True)
         if use_amp and scaler is not None:
-            with torch.amp.autocast("cuda"):
+            with torch.cuda.amp.autocast():
                 _, pred_noise = model(noisy, noise_level=noise_level, return_noise=True)
                 loss, comps = criterion(pred_noise, noisy, clean)
             scaler.scale(loss).backward()
@@ -140,7 +140,7 @@ def fit_denoiser(
     )
 
     model.to(device)
-    scaler = torch.amp.GradScaler("cuda") if (use_amp and device.type == "cuda") else None
+    scaler = torch.cuda.amp.GradScaler() if (use_amp and device.type == "cuda") else None
 
     best_score = -np.inf
     best_ckpt_path = out_dir / "best.pt"

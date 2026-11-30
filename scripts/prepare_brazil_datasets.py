@@ -157,7 +157,7 @@ def inspect_segy(path: Path) -> None:
                 f"min={sample_slice.min():.4g}, max={sample_slice.max():.4g}, std={sample_slice.std():.4g}"
             )
             return
-    except RuntimeError:
+    except (RuntimeError, ValueError):
         pass
 
     with segyio.open(str(path), "r", ignore_geometry=True) as f:

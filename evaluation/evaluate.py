@@ -198,7 +198,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-dir", type=str, default="runs/eval", help="Directory for CSVs and plots.")
     parser.add_argument("--batch-size", type=int, default=None)
     parser.add_argument("--seed", type=int, default=None)
-    parser.add_argument("--dt", type=float, default=0.004, help="Vertical sampling interval in seconds.")
+    parser.add_argument("--dt", type=float, default=None, help="Vertical sampling interval in seconds (defaults to config data.dt).")
     parser.add_argument("--no-plots", action="store_true", help="Skip generating PNG diagnostic figures.")
     return parser.parse_args()
 
@@ -227,17 +227,20 @@ def main() -> None:
         if args.checkpoint is None:
             raise ValueError("Provide either --checkpoint or --classical-baseline.")
         ckpt = torch.load(args.checkpoint, map_location=device, weights_only=False)
-        model_cfg = ckpt.get("model_config", cfg["model"])
+        model_cfg = ckpt.get("model_config") or cfg.get("model")
+        if model_cfg is None:
+            raise ValueError("Model configuration not found in checkpoint or YAML config.")
         model = build_model_from_config(model_cfg)
         model.load_state_dict(ckpt["model_state_dict"])
         model_or_filter = model
 
+    dt = float(args.dt if args.dt is not None else cfg.get("data", {}).get("dt", 0.004))
     summary = evaluate_model_on_loader(
         model_or_filter=model_or_filter,
         loader=loaders[args.split],
         device=device,
         output_dir=args.output_dir,
-        dt=args.dt,
+        dt=dt,
         scenario_name=args.scenario_name,
         save_plots=not args.no_plots,
     )

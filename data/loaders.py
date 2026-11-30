@@ -475,7 +475,7 @@ class SegySeismicDataset(_BaseSeismicPatchDataset):
                                     (patch, None, gid) if field_only else (None, patch, gid)
                                 )
                         loaded_3d = True
-                except RuntimeError:
+                except (RuntimeError, ValueError):
                     # Legacy onshore SEG-Y files (e.g., REATE/ANP) sometimes lack strict 3D headers;
                     # fall back gracefully to 2D trace-block loading.
                     loaded_3d = False
@@ -517,7 +517,7 @@ class SegySeismicDataset(_BaseSeismicPatchDataset):
                     if max_inlines is not None:
                         inlines = inlines[:max_inlines]
                     return [np.asarray(f.iline[il], dtype=np.float32).T for il in inlines]
-            except RuntimeError:
+            except (RuntimeError, ValueError):
                 pass
         with segyio.open(str(segy_file), "r", ignore_geometry=True) as f:
             traces = np.stack([np.asarray(tr, dtype=np.float32) for tr in f.trace], axis=1)
