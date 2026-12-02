@@ -10,9 +10,9 @@ A modular, reproducible PyTorch codebase for **2D seismic noise attenuation**, b
 2. **Noise-Level Conditioning (`AdaLN-Zero`):** `SinusoidalNoiseEmbedding` maps scalar noise level $\sigma$ through `log1p` scaling, 64-frequency sinusoidal encoding, and a 2-layer GELU MLP into `cond_dim`. Each pre-norm `ConditionedTransformerBlock` modulates LayerNorm outputs via zero-initialized `(shift1, scale1, shift2, scale2)` vectors. For unlabeled real field data, a 2D Immerkaer Laplacian Median Absolute Deviation (MAD) estimator supplies an automatic fallback $`\hat{\sigma}_{\text{MAD}}`$. Set `use_conditioning: false` for the unconditioned ablation.
 3. **Global Residual Learning & Physics-Aware Loss:** The linear unpatchify head predicts the additive noise field $`\hat{\boldsymbol{\epsilon}}`$ and subtracts it from the input:
 
-   ```math
-   $$\hat{\mathbf{x}}_{\text{denoised}} = \mathbf{x}_{\text{noisy}} - \hat{\boldsymbol{\epsilon}}(\mathbf{x}_{\text{noisy}}, \sigma)$$
-   ```
+  ```math
+\hat{\mathbf{x}}_{\text{denoised}} = \mathbf{x}_{\text{noisy}} - \hat{\boldsymbol{\epsilon}}(\mathbf{x}_{\text{noisy}}, \sigma)
+  ```
 
    All neural models are trained with `SeismicDenoisingLoss` ([models/losses.py](models/losses.py)): residual `SmoothL1Loss(beta=0.05)` + vertical log-FFT spectral consistency (`0.05`) + vertical/lateral finite-difference gradient consistency (`0.05`).
 
