@@ -62,10 +62,6 @@ SeismicViTDenoiser/
 └── utils/                                  # Deterministic seeding, YAML merging, CSV logger
 ```
 
-Related technical reports live in sibling directories:
-- `../projfinallatex/seismicvit_report.pdf` — Initial Phase 3 benchmark report (`50` epochs).
-- `../projfinallatex_v2/seismicvit_report_v2.pdf` — Updated report incorporating the `< 6M` hyperparameter validation (`SeismicViT-Wider` and `SeismicViT-Aniso`).
-
 ## Installation
 
 ```bash
