@@ -93,11 +93,31 @@ def main() -> None:
         weight_decay=float(train_cfg.get("weight_decay", 1e-4)),
     )
     epochs = int(train_cfg.get("epochs", 30))
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-        optimizer,
-        T_max=max(epochs, 1),
-        eta_min=float(train_cfg.get("min_lr", 1e-6)),
-    )
+    warmup_epochs = int(train_cfg.get("warmup_epochs", 0))
+    min_lr = float(train_cfg.get("min_lr", 1e-6))
+    if warmup_epochs > 0 and epochs > warmup_epochs:
+        warmup = torch.optim.lr_scheduler.LinearLR(
+            optimizer,
+            start_factor=float(train_cfg.get("warmup_start_factor", 0.05)),
+            end_factor=1.0,
+            total_iters=warmup_epochs,
+        )
+        cosine = torch.optim.lr_scheduler.CosineAnnealingLR(
+            optimizer,
+            T_max=max(epochs - warmup_epochs, 1),
+            eta_min=min_lr,
+        )
+        scheduler: torch.optim.lr_scheduler.LRScheduler = torch.optim.lr_scheduler.SequentialLR(
+            optimizer,
+            schedulers=[warmup, cosine],
+            milestones=[warmup_epochs],
+        )
+    else:
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+            optimizer,
+            T_max=max(epochs, 1),
+            eta_min=min_lr,
+        )
 
     result = fit_denoiser(
         model=model,

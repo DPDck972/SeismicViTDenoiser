@@ -1,0 +1,46 @@
+# HP-04: Deeper ViT under 6M params (d=192, L=9, h=6 -> 5.541M params) + 120ep warmup
+experiment_name: hp04_deeper_d192_L9_5.54M
+seed: 42
+output_dir: runs/hp04_deeper_d192_L9_5.54M
+
+model:
+  architecture: vit
+  img_size: 128
+  patch_size: 8
+  in_channels: 1
+  embed_dim: 192
+  depth: 9
+  num_heads: 6
+  cond_dim: 192
+  mlp_ratio: 4.0
+  dropout: 0.05
+  attn_drop: 0.0
+  use_conditioning: true
+
+loss:
+  beta: 0.05
+  spectral_weight: 0.05
+  gradient_weight: 0.05
+
+training:
+  epochs: 120
+  warmup_epochs: 5
+  batch_size: 64
+  num_workers: 4
+  lr: 3.0e-4
+  min_lr: 1.0e-6
+  weight_decay: 1.0e-2
+  grad_clip: 1.0
+  use_amp: true
+
+data:
+  source: swell_noise
+  path: data/raw/barros_swell_noise/barros_seismic_d_patches.npz
+  window_size: 128
+  stride: 128
+  train_ratio: 0.70
+  val_ratio: 0.15
+  min_patch_std: 1.0e-6
+  norm_method: std
+  conditioning_mode: sigma
+  dt: 0.002

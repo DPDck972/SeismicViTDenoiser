@@ -1,0 +1,46 @@
+# HP-05: Wider+Deeper ViT under 6M params (d=224, L=7, h=7 -> 5.906M params) + 120ep warmup
+experiment_name: hp05_wider_d224_L7_5.91M
+seed: 42
+output_dir: runs/hp05_wider_d224_L7_5.91M
+
+model:
+  architecture: vit
+  img_size: 128
+  patch_size: 8
+  in_channels: 1
+  embed_dim: 224
+  depth: 7
+  num_heads: 7
+  cond_dim: 224
+  mlp_ratio: 4.0
+  dropout: 0.05
+  attn_drop: 0.0
+  use_conditioning: true
+
+loss:
+  beta: 0.05
+  spectral_weight: 0.05
+  gradient_weight: 0.05
+
+training:
+  epochs: 120
+  warmup_epochs: 5
+  batch_size: 64
+  num_workers: 4
+  lr: 3.0e-4
+  min_lr: 1.0e-6
+  weight_decay: 1.0e-2
+  grad_clip: 1.0
+  use_amp: true
+
+data:
+  source: swell_noise
+  path: data/raw/barros_swell_noise/barros_seismic_d_patches.npz
+  window_size: 128
+  stride: 128
+  train_ratio: 0.70
+  val_ratio: 0.15
+  min_patch_std: 1.0e-6
+  norm_method: std
+  conditioning_mode: sigma
+  dt: 0.002
