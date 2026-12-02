@@ -11,7 +11,7 @@ A modular, reproducible PyTorch codebase for **2D seismic noise attenuation**, b
 3. **Global Residual Learning & Physics-Aware Loss:** The linear unpatchify head predicts the additive noise field $`\hat{\boldsymbol{\epsilon}}`$ and subtracts it from the input:
 
    ```math
-   \hat{\mathbf{x}}_{\text{denoised}} = \mathbf{x}_{\text{noisy}} - \hat{\boldsymbol{\epsilon}}(\mathbf{x}_{\text{noisy}}, \sigma)
+   $$\hat{\mathbf{x}}_{\text{denoised}} = \mathbf{x}_{\text{noisy}} - \hat{\boldsymbol{\epsilon}}(\mathbf{x}_{\text{noisy}}, \sigma)$$
    ```
 
    All neural models are trained with `SeismicDenoisingLoss` ([models/losses.py](models/losses.py)): residual `SmoothL1Loss(beta=0.05)` + vertical log-FFT spectral consistency (`0.05`) + vertical/lateral finite-difference gradient consistency (`0.05`).
