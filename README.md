@@ -4,12 +4,16 @@ A modular, reproducible PyTorch codebase for **2D seismic noise attenuation**, b
 
 ## Architecture Overview
 
-`SeismicViTDenoiser` ([models/vit_denoiser.py](models/vit_denoiser.py)) processes normalized 2D seismic windows of shape `(B, 1, H, W)` (time samples $\times$ traces):
+`SeismicViTDenoiser` ([models/vit_denoiser.py](models/vit_denoiser.py)) processes normalized 2D seismic windows of shape `(B, 1, H, W)` (time samples × traces):
 
-1. **Configurable Square & Anisotropic Patch Tokenization:** Strided `Conv2d` patch projection supporting square (`4`, `8`, `16`) and rectangular anisotropic patches such as `[16, 4]` (`SeismicViT-Aniso`, $256$ tokens), paired with learnable 2D positional embeddings (`std=0.02`) and bicubic interpolation for variable evaluation sizes.
-2. **Noise-Level Conditioning (`AdaLN-Zero`):** `SinusoidalNoiseEmbedding` maps scalar noise level $\sigma$ through `log1p` scaling, 64-frequency sinusoidal encoding, and a 2-layer GELU MLP into `cond_dim`. Each pre-norm `ConditionedTransformerBlock` modulates LayerNorm outputs via zero-initialized `(shift1, scale1, shift2, scale2)` vectors. For unlabeled real field data, a 2D Immerkaer Laplacian Median Absolute Deviation (MAD) estimator supplies an automatic fallback $\hat{\sigma}_{\text{MAD}}$. Set `use_conditioning: false` for the unconditioned ablation.
-3. **Global Residual Learning & Physics-Aware Loss:** The linear unpatchify head predicts the additive noise field $\hat{\boldsymbol{\epsilon}}$ and subtracts it from the input:
-   $$\hat{\mathbf{x}}_{\text{denoised}} = \mathbf{x}_{\text{noisy}} - \hat{\boldsymbol{\epsilon}}(\mathbf{x}_{\text{noisy}}, \sigma)$$
+1. **Configurable Square & Anisotropic Patch Tokenization:** Strided `Conv2d` patch projection supporting square (`4`, `8`, `16`) and rectangular anisotropic patches such as `[16, 4]` (`SeismicViT-Aniso`, `256` tokens), paired with learnable 2D positional embeddings (`std=0.02`) and bicubic interpolation for variable evaluation sizes.
+2. **Noise-Level Conditioning (`AdaLN-Zero`):** `SinusoidalNoiseEmbedding` maps scalar noise level $\sigma$ through `log1p` scaling, 64-frequency sinusoidal encoding, and a 2-layer GELU MLP into `cond_dim`. Each pre-norm `ConditionedTransformerBlock` modulates LayerNorm outputs via zero-initialized `(shift1, scale1, shift2, scale2)` vectors. For unlabeled real field data, a 2D Immerkaer Laplacian Median Absolute Deviation (MAD) estimator supplies an automatic fallback $`\hat{\sigma}_{\text{MAD}}`$. Set `use_conditioning: false` for the unconditioned ablation.
+3. **Global Residual Learning & Physics-Aware Loss:** The linear unpatchify head predicts the additive noise field $`\hat{\boldsymbol{\epsilon}}`$ and subtracts it from the input:
+
+   ```math
+   \hat{\mathbf{x}}_{\text{denoised}} = \mathbf{x}_{\text{noisy}} - \hat{\boldsymbol{\epsilon}}(\mathbf{x}_{\text{noisy}}, \sigma)
+   ```
+
    All neural models are trained with `SeismicDenoisingLoss` ([models/losses.py](models/losses.py)): residual `SmoothL1Loss(beta=0.05)` + vertical log-FFT spectral consistency (`0.05`) + vertical/lateral finite-difference gradient consistency (`0.05`).
 
 ## Repository Structure
@@ -88,10 +92,10 @@ pytest -v
 
 All loaders enforce **shot-gather or survey-level train/val/test separation** (zero overlapping patches across splits), `NaN`/`Inf` sanitization, muted-window filtering (`min_patch_std`), and **noisy-only per-patch normalization** so training and blind field inference use identical statistics:
 
-1. **Barros et al. `Seismic_D` (Marmousi + Real Brazilian Marine Swell Noise)** — Supervised train/val/test (`25,281` non-overlapping `128×128` patches from `420` offshore shot gathers across `Noisy_1_1`, `Noisy_1_5`, `Noisy_2_2`, `Noisy_2_10`, $\Delta t = 2\,\text{ms}$; `3,843` unseen test windows). Source: Harvard Dataverse DOI [`10.7910/DVN/EXOCYD`](https://doi.org/10.7910/DVN/EXOCYD) (`arXiv:2410.08231`).
-2. **Barros et al. `Seismic_B` (SEAM Salt/Subsalt + Real Marine Swell Noise)** — Zero-shot cross-geology test (`2,111` reflection-zone windows from `60` unseen deepwater salt/subsalt shots, `Noisy_2_2`, $\Delta t = 2\,\text{ms}$, median input SNR `2.18 dB`).
-3. **REATE / ANP–CPRM Bacia Potiguar (Onshore Brazil 2D SEG-Y)** — Zero-shot real onshore post-stack migrated field test (`67` lines across `9` surveys, $\Delta t = 2\,\text{ms}$; `508` held-out test windows, field-only). Source: [reate.cprm.gov.br/anp](https://reate.cprm.gov.br/anp/).
-4. **Mobil AVO Viking Graben Line 12 (Offshore North Sea Pre-Stack SEG-Y)** — Zero-shot real offshore marine pre-stack test (`1,001` shots $\times$ `120` traces, $\Delta t = 4\,\text{ms}$; `600` test windows across `60` unseen shots, field-only). Source: [SEG Open Data](https://wiki.seg.org/wiki/Open_data).
+1. **Barros et al. `Seismic_D` (Marmousi + Real Brazilian Marine Swell Noise)** — Supervised train/val/test (`25,281` non-overlapping `128×128` patches from `420` offshore shot gathers across `Noisy_1_1`, `Noisy_1_5`, `Noisy_2_2`, `Noisy_2_10`, `dt = 2 ms`; `3,843` unseen test windows). Source: Harvard Dataverse DOI [`10.7910/DVN/EXOCYD`](https://doi.org/10.7910/DVN/EXOCYD) (`arXiv:2410.08231`).
+2. **Barros et al. `Seismic_B` (SEAM Salt/Subsalt + Real Marine Swell Noise)** — Zero-shot cross-geology test (`2,111` reflection-zone windows from `60` unseen deepwater salt/subsalt shots, `Noisy_2_2`, `dt = 2 ms`, median input SNR `2.18 dB`).
+3. **REATE / ANP–CPRM Bacia Potiguar (Onshore Brazil 2D SEG-Y)** — Zero-shot real onshore post-stack migrated field test (`67` lines across `9` surveys, `dt = 2 ms`; `508` held-out test windows, field-only). Source: [reate.cprm.gov.br/anp](https://reate.cprm.gov.br/anp/).
+4. **Mobil AVO Viking Graben Line 12 (Offshore North Sea Pre-Stack SEG-Y)** — Zero-shot real offshore marine pre-stack test (`1,001` shots × `120` traces, `dt = 4 ms`; `600` test windows across `60` unseen shots, field-only). Source: [SEG Open Data](https://wiki.seg.org/wiki/Open_data).
 5. **Procedural (`ProceduralSeismicDataset`)** — Offline 2D synthetic sections used exclusively for deterministic CI verification and smoke tests.
 
 ### Preparing Datasets
@@ -163,12 +167,12 @@ python3 -m evaluation.evaluate --config configs/eval_mobil_avo_marine.yaml --che
 
 Summary across all four benchmarks (`Marmousi` held-out test, `SEAM` zero-shot cross-geology, `REATE Potiguar` zero-shot onshore, and `Mobil AVO` zero-shot offshore marine):
 
-| Model / Filter | Params | Marmousi SNR (dB) | Marmousi SSIM | Marmousi Leak $\|\rho\|$ ($\downarrow$) | SEAM Med / Mean SNR (dB) | SEAM SSIM | SEAM Med / Mean Leak $\|\rho\|$ ($\downarrow$) | REATE Med / Mean Res. E | Mobil AVO Med / Mean Res. E |
+| Model / Filter | Params | Marmousi SNR (dB) | Marmousi SSIM | Marmousi Leak \|ρ\| (↓) | SEAM Med / Mean SNR (dB) | SEAM SSIM | SEAM Med / Mean Leak \|ρ\| (↓) | REATE Med / Mean Res. E | Mobil AVO Med / Mean Res. E |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| $f$–$k$ fan filter | `0` | `15.69` | `0.9062` | `0.0412` | `11.16 / 9.82` | `0.8176` | `0.0319 / 0.0864` | `0.0417 / 0.0631` | `0.0131 / 0.0175` |
+| *f*–*k* fan filter | `0` | `15.69` | `0.9062` | `0.0412` | `11.16 / 9.82` | `0.8176` | `0.0319 / 0.0864` | `0.0417 / 0.0631` | `0.0131 / 0.0175` |
 | `DnCNNBaseline` (50 ep) | `1.78M` | `28.91` | `0.9873` | `0.0040` | `21.27 / 21.62` | `0.9511` | `0.0232 / 0.0397` | `0.2556 / 1.0500` | `0.3677 / 0.4332` |
 | `SeismicViT` No-Cond (50 ep) | `2.74M` | `28.98` | `0.9898` | `0.0032` | `20.79 / 20.08` | `0.9507` | `0.0197 / 0.0457` | `0.5764 / 1.0038` | `1.0462 / 1.1512` |
-| `SeismicViT-Base` ($p=8$, 50 ep) | `3.76M` | `29.19` | `0.9899` | `0.0027` | `21.57 / 21.13` | `0.9557` | `0.0156 / 0.0297` | `0.0752 / 0.1010` | `0.1385 / 0.1750` |
+| `SeismicViT-Base` (`p=8`, 50 ep) | `3.76M` | `29.19` | `0.9899` | `0.0027` | `21.57 / 21.13` | `0.9557` | `0.0156 / 0.0297` | `0.0752 / 0.1010` | `0.1385 / 0.1750` |
 | `UNetBaseline` (50 ep) | `4.38M` | **`32.40`** | `0.9936` | `0.0039` | `23.38 / 22.11` | `0.9648` | `0.0161 / 0.0415` | **`0.0266 / 0.0425`** | **`0.0182 / 0.0288`** |
 | **`SeismicViT-Wider` (`hp05`, Best Overall)** | `5.91M` | `31.12` | `0.9932` | **`0.0021`** | `22.87 / 22.44` | `0.9648` | **`0.0102`** `/ 0.0259` | `0.0669 /` **`0.0824`** | **`0.0872 / 0.1074`** |
 | **`SeismicViT-Aniso` (`hp02`, Best Swell)** | `3.76M` | **`32.25`** | **`0.9941`** | `0.0022` | **`23.46 / 23.07`** | **`0.9669`** | `0.0104 /` **`0.0228`** | `0.2909 / 0.4901` | `0.5647 / 0.6236` |
